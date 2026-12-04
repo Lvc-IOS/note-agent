@@ -1,0 +1,827 @@
+openapi: 3.1.0
+info:
+  title: Note Agent API
+  version: 0.1.0
+  summary: API REST per note inviate a un agente (PWA iPhone, tray Windows, servizi terzi).
+  description: |
+    Contratto stabile della piattaforma Note Agent.
+
+    I client (PWA, tray Electron, integrazioni future) parlano solo questa API.
+    Il database (D1) e il Durable Object di fan-out non sono esposti.
+
+    Autenticazione: `Authorization: Bearer <token>`.
+    Prefissi token: `nta_` utente (PWA, tray), `nts_` service key (routine Grok Bot, servizi).
+
+    Webhook uscente verso Grok Bot: vedi `webhooks.agentOutbound` (HMAC-SHA256).
+    Webhook entrante: `POST /webhooks/agent`.
+
+    Identificatori: ULID. Timestamp: ISO-8601 UTC.
+    Errori: `application/problem+json` (RFC 7807).
+  license:
+    name: UNLICENSED
+    identifier: LicenseRef-UNLICENSED
+  contact:
+    name: IOSS / Lvc-IOS
+
+servers:
+  - url: https://{host}/api/v1
+    description: Worker di produzione o preview
+    variables:
+      host:
+        default: note-agent.example.workers.dev
+  - url: http://127.0.0.1:8787/api/v1
+    description: wrangler dev
+
+tags:
+  - name: Health
+  - name: Notes
+  - name: Messages
+  - name: Stream
+  - name: Webhooks
+
+security:
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Liveness del Worker
+      security: []
+      responses:
+        "200":
+          description: Servizio raggiungibile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /notes:
+    get:
+      tags: [Notes]
+      operationId: listNotes
+      summary: Elenca le note
+      parameters:
+        - $ref: "#/components/parameters/StatusFilter"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: since
+          in: query
+          required: false
+          description: Cursor opaco o timestamp ISO. Ritorna solo le note aggiornate dopo questo valore (fallback del realtime).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pagina di note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      tags: [Notes]
+      operationId: createNote
+      summary: Crea una draft (opzionalmente la invia subito)
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteCreate"
+      responses:
+        "201":
+          description: Nota creata (e inviata se send=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /notes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/NoteId"
+    get:
+      tags: [Notes]
+      operationId: getNote
+      summary: Dettaglio nota, con gli ultimi messaggi
+      parameters:
+        - name: messages_limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Nota trovata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      tags: [Notes]
+      operationId: updateNote
+      summary: Aggiorna una draft (titolo e/o body)
+      description: Consentito solo se `status=draft`. Una nota già inviata non è modificabile in v0.1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteUpdate"
+      responses:
+        "200":
+          description: Draft aggiornata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      tags: [Notes]
+      operationId: deleteNote
+      summary: Soft delete
+      description: Imposta `deleted_at`. Una nota `queued` o `processing` può essere cancellata dalla lista ma l'invio già partito non viene interrotto in v0.1.
+      responses:
+        "204":
+          description: Cancellata (idempotente se già soft-deleted)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /notes/{id}/send:
+    parameters:
+      - $ref: "#/components/parameters/NoteId"
+    post:
+      tags: [Notes]
+      operationId: sendNote
+      summary: Invia la nota all'agente
+      description: |
+        Usato dal gesto pull-to-agent, dalla tray e dai servizi.
+        Copia il body in un messaggio `role=user` (se manca), passa la nota a `queued`
+        e avvia il webhook uscente `note.sent`. Idempotente con `Idempotency-Key`
+        o se la nota è già `queued`/`processing`/`done` (in quest'ultimo caso risponde 409).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteSend"
+      responses:
+        "202":
+          description: Accettata, webhook in partenza (`status=queued`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /messages:
+    get:
+      tags: [Messages]
+      operationId: listMessages
+      summary: Elenca i messaggi di una nota
+      parameters:
+        - name: note_id
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Pagina di messaggi, dal più vecchio al più nuovo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      tags: [Messages]
+      operationId: createMessage
+      summary: Aggiunge un messaggio a una nota
+      description: |
+        L'utente (`nta_`, scope `notes:write`) può aggiungere solo `role=user` e solo se la nota è `draft`.
+        Un servizio (`nts_`, scope `messages:write`) può aggiungere `role=agent` o `system`.
+        Se `role=agent` e la nota è `queued` o `processing`, lo status diventa `done`.
+        Preferire `POST /webhooks/agent` per le risposte della routine.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "201":
+          description: Messaggio creato
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /stream:
+    get:
+      tags: [Stream]
+      operationId: streamEvents
+      summary: Flusso SSE degli eventi dell'account
+      description: |
+        `Content-Type: text/event-stream`. Tenuto da un Durable Object (`NoteHub`).
+        Query `cursor` per riprendere da un evento già visto (i missed event si
+        riconciliano anche con `GET /notes?since=`).
+
+        Tipi di evento (`event:`):
+        - `note.created`
+        - `note.updated`
+        - `message.created`
+        - `heartbeat` (circa ogni 25 secondi)
+
+        Campo `data`: JSON `StreamEvent`. `id:` SSE = valore da usare come cursor.
+        Fallback: polling `GET /notes?since=` ogni 2–3 s se EventSource cade
+        (tipico su iOS quando la PWA va in background).
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Flusso aperto
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                default: no-cache
+            Connection:
+              schema:
+                type: string
+                default: keep-alive
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Linee SSE (`id`, `event`, `data`)
+              examples:
+                heartbeat:
+                  value: |
+                    id: 01HZX...
+                    event: heartbeat
+                    data: {"type":"heartbeat","at":"2026-12-04T14:22:00Z"}
+                message:
+                  value: |
+                    id: 01HZY...
+                    event: message.created
+                    data: {"type":"message.created","at":"2026-12-04T14:22:05Z","note_id":"01HZXNOTE00000000000000001","message":{"id":"01HZXMSG00000000000000001","note_id":"01HZXNOTE00000000000000001","role":"agent","body":"Ricevuto, ci lavoro.","created_at":"2026-12-04T14:22:05Z"}}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /webhooks/agent:
+    post:
+      tags: [Webhooks]
+      operationId: agentInboundWebhook
+      summary: Ingresso della risposta dell'agente (routine Grok Bot)
+      description: |
+        Chiamato dalla routine dopo aver elaborato `note.sent`.
+        Autenticazione: Bearer service key (`nts_`) con scope `messages:write`.
+        Opzionale: stessa firma HMAC usata in uscita (`X-Webhook-Signature`), se la routine può firmare.
+
+        Effetti: inserisce un messaggio `role=agent` (o `system` in caso di errore
+        dichiarato), imposta la nota a `done` o `error`, emette eventi SSE.
+        Idempotente su `client_message_id` o su `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: X-Webhook-Signature
+          in: header
+          required: false
+          description: "`t=<unix>,v1=<hex>` se la routine firma il body"
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentInbound"
+      responses:
+        "201":
+          description: Risposta registrata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+webhooks:
+  agentOutbound:
+    post:
+      tags: [Webhooks]
+      operationId: agentOutboundWebhook
+      summary: Chiamata uscente verso la routine Grok Bot
+      description: |
+        Non è un path di questa API. Il Worker fa POST a `AGENT_WEBHOOK_URL`
+        (secret) quando una nota viene inviata.
+
+        Header:
+        - `Content-Type: application/json`
+        - `X-Webhook-Signature: t=<unix>,v1=<hex>`
+          dove `v1` è HMAC-SHA256 in hex di `{t}.{raw_body}` con `AGENT_WEBHOOK_SECRET`.
+        - `User-Agent: note-agent/0.1`
+
+        La routine deve:
+        1. Verificare la firma e lo skew (max 5 minuti).
+        2. Rispondere 2xx in fretta (accettazione). Lo status della nota diventa `processing`.
+        3. Elaborare la nota.
+        4. Scrivere la risposta con `POST /api/v1/webhooks/agent`.
+
+        Retry lato API: 3 tentativi, backoff 5s / 30s / 2min; poi `status=error`
+        e un messaggio `role=system`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentOutbound"
+      responses:
+        "200":
+          description: Accettato (anche 201/202/204). Body ignorato.
+        "4XX":
+          description: Rifiuto definitivo (niente retry salvo 408/409/429).
+        "5XX":
+          description: Errore transitorio, si ritenta.
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Token `nta_…` (utente) o `nts_…` (servizio).
+
+  parameters:
+    NoteId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Cursor opaco restituito in `next_cursor`.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 30
+    StatusFilter:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/NoteStatus"
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Chiave client (max 100 caratteri). Una chiave già usata con lo stesso token e lo stesso path restituisce la risposta originale.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+
+  responses:
+    BadRequest:
+      description: Richiesta non valida
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Token mancante o non valido
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Token valido ma scope insufficiente
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Risorsa inesistente o soft-deleted
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: Stato incompatibile o idempotency mismatch
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: Body oltre 16 KiB
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RateLimited:
+      description: Troppe richieste
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            description: Secondi di attesa
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    NoteStatus:
+      type: string
+      enum: [draft, queued, processing, done, error]
+
+    NoteSource:
+      type: string
+      enum: [pwa, tray, api]
+
+    MessageRole:
+      type: string
+      enum: [user, agent, system]
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, time]
+      properties:
+        status:
+          type: string
+          const: ok
+        time:
+          type: string
+          format: date-time
+
+    Note:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - body
+        - status
+        - source
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        title:
+          type: [string, "null"]
+        body:
+          type: string
+          maxLength: 16384
+        status:
+          $ref: "#/components/schemas/NoteStatus"
+        source:
+          $ref: "#/components/schemas/NoteSource"
+        error_code:
+          type: [string, "null"]
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        sent_at:
+          type: [string, "null"]
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+
+    NoteDetail:
+      allOf:
+        - $ref: "#/components/schemas/Note"
+        - type: object
+          additionalProperties: false
+          required: [messages]
+          properties:
+            messages:
+              type: array
+              items:
+                $ref: "#/components/schemas/Message"
+
+    NoteList:
+      type: object
+      additionalProperties: false
+      required: [data, has_more]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Note"
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    NoteCreate:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        title:
+          type: [string, "null"]
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+        source:
+          $ref: "#/components/schemas/NoteSource"
+          default: api
+        send:
+          type: boolean
+          default: "false"
+          description: Se true, equivale a create + POST /notes/{id}/send in un solo round-trip.
+
+    NoteUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: [string, "null"]
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+      anyOf:
+        - required: [title]
+        - required: [body]
+
+    NoteSend:
+      type: object
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+          description: Se presente, sovrascrive il body della draft prima dell'invio.
+
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, note_id, role, body, created_at]
+      properties:
+        id:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        note_id:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        role:
+          $ref: "#/components/schemas/MessageRole"
+        body:
+          type: string
+          maxLength: 16384
+        client_message_id:
+          type: [string, "null"]
+          maxLength: 100
+        created_at:
+          type: string
+          format: date-time
+
+    MessageList:
+      type: object
+      additionalProperties: false
+      required: [data, has_more]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    MessageCreate:
+      type: object
+      additionalProperties: false
+      required: [note_id, body]
+      properties:
+        note_id:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        role:
+          $ref: "#/components/schemas/MessageRole"
+          default: user
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+        client_message_id:
+          type: [string, "null"]
+          maxLength: 100
+
+    StreamEvent:
+      type: object
+      additionalProperties: false
+      required: [type, at]
+      properties:
+        type:
+          type: string
+          enum: [note.created, note.updated, message.created, heartbeat]
+        at:
+          type: string
+          format: date-time
+        note_id:
+          type: string
+        note:
+          $ref: "#/components/schemas/Note"
+        message:
+          $ref: "#/components/schemas/Message"
+
+    AgentOutbound:
+      type: object
+      additionalProperties: false
+      required: [event, id, created_at, note, callback]
+      properties:
+        event:
+          type: string
+          const: note.sent
+        id:
+          type: string
+          description: ID evento, utile per idempotenza lato routine
+        created_at:
+          type: string
+          format: date-time
+        note:
+          $ref: "#/components/schemas/Note"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        callback:
+          type: object
+          additionalProperties: false
+          required: [reply_url]
+          properties:
+            reply_url:
+              type: string
+              format: uri
+              description: URL assoluto di POST /webhooks/agent
+
+    AgentInbound:
+      type: object
+      additionalProperties: false
+      required: [note_id, body]
+      properties:
+        note_id:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+        body:
+          type: string
+          minLength: 1
+          maxLength: 16384
+        status:
+          type: string
+          enum: [done, error]
+          default: done
+        error_code:
+          type: [string, "null"]
+        error_message:
+          type: [string, "null"]
+        client_message_id:
+          type: [string, "null"]
+          maxLength: 100
+
+    Problem:
+      type: object
+      additionalProperties: true
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+          description: Codice macchina (es. note_not_draft, webhook_failed, rate_limited)
+        instance:
+          type: string
