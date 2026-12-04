@@ -31,7 +31,7 @@ export async function handleAgentInbound(
     throw new ApiError(404, 'note_not_found', 'Note not found');
   }
 
-  const note = await getNote(env.D1, note_id);
+  const note = await getNote(env.DB, note_id);
   if (!note) {
     throw new ApiError(404, 'note_not_found', 'Note not found');
   }
@@ -51,20 +51,20 @@ export async function handleAgentInbound(
     created_at: now,
   };
 
-  await insertMessage(env.D1, {
+  await insertMessage(env.DB, {
     note_id,
     role,
     body,
     client_message_id: client_message_id ?? null,
   });
 
-  await setStatus(env.D1, note_id, status, {
+  await setStatus(env.DB, note_id, status, {
     error_code,
     error_message,
     completed_at: now,
   });
 
-  const updatedNote = await getNote(env.D1, note_id);
+  const updatedNote = await getNote(env.DB, note_id);
   await publish(env, {
     id: ulid(),
     type: 'message.created',

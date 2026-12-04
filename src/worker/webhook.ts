@@ -22,7 +22,7 @@ async function recordDelivery(
   nextRetryAt: string | null,
 ): Promise<void> {
   const id = ulid();
-  await env.D1.prepare(
+  await env.DB.prepare(
     `INSERT INTO webhook_deliveries
        (id, note_id, event_id, url_host, status_code, attempt, next_retry_at, last_error, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -49,7 +49,7 @@ async function markWebhookError(
 ): Promise<void> {
   const now = new Date().toISOString();
 
-  await setStatus(env.D1, note.id, 'error', {
+  await setStatus(env.DB, note.id, 'error', {
     error_code: errorCode,
     error_message: errorMessage,
   });
@@ -62,14 +62,14 @@ async function markWebhookError(
     client_message_id: null,
     created_at: now,
   };
-  await insertMessage(env.D1, {
+  await insertMessage(env.DB, {
     note_id: note.id,
     role: 'system',
     body: errorMessage,
     client_message_id: null,
   });
 
-  const updatedNote = await getNote(env.D1, note.id);
+  const updatedNote = await getNote(env.DB, note.id);
   if (updatedNote) {
     await publish(env, {
       id: ulid(),
@@ -223,8 +223,8 @@ export async function dispatchOutboundWebhook(
     return;
   }
 
-  await setStatus(env.D1, note.id, 'processing', {});
-  const updatedNote = await getNote(env.D1, note.id);
+  await setStatus(env.DB, note.id, 'processing', {});
+  const updatedNote = await getNote(env.DB, note.id);
   if (updatedNote) {
     await publish(env, {
       id: ulid(),
