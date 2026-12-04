@@ -200,7 +200,7 @@ notesRoutes.post('/', requireScope('notes:write'), async (c) => {
 });
 
 notesRoutes.get('/:id', requireScope('notes:read'), async (c) => {
-  const noteId = c.req.param('id');
+  const noteId = (c.req.param('id') ?? '');
   if (!ULID_RE.test(noteId)) {
     throw new ApiError(404, 'not_found', 'Note not found');
   }
@@ -222,7 +222,7 @@ notesRoutes.get('/:id', requireScope('notes:read'), async (c) => {
 });
 
 notesRoutes.put('/:id', requireScope('notes:write'), async (c) => {
-  const noteId = c.req.param('id');
+  const noteId = (c.req.param('id') ?? '');
   if (!ULID_RE.test(noteId)) {
     throw new ApiError(404, 'not_found', 'Note not found');
   }
@@ -297,7 +297,7 @@ notesRoutes.put('/:id', requireScope('notes:write'), async (c) => {
 });
 
 notesRoutes.delete('/:id', requireScope('notes:write'), async (c) => {
-  const noteId = c.req.param('id');
+  const noteId = (c.req.param('id') ?? '');
   if (!ULID_RE.test(noteId)) {
     throw new ApiError(404, 'not_found', 'Note not found');
   }
@@ -318,7 +318,7 @@ notesRoutes.delete('/:id', requireScope('notes:write'), async (c) => {
 });
 
 notesRoutes.post('/:id/send', requireScope('notes:send'), async (c) => {
-  const noteId = c.req.param('id');
+  const noteId = (c.req.param('id') ?? '');
   if (!ULID_RE.test(noteId)) {
     throw new ApiError(404, 'not_found', 'Note not found');
   }

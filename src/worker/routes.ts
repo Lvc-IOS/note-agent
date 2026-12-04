@@ -6,11 +6,11 @@ import { notesRoutes } from './routes-notes';
 import { messagesRoutes } from './routes-messages';
 import { agentRoutes } from './routes-agent';
 
-export const app = new Hono<AppEnv>();
+export const api = new Hono<AppEnv>();
 
-app.use('*', corsMiddleware());
+api.use('*', corsMiddleware());
 
-app.onError((err, c) => {
+api.onError((err, c) => {
   if (err instanceof ApiError) {
     return problemResponse(err);
   }
@@ -19,17 +19,17 @@ app.onError((err, c) => {
   return problem(500, 'internal_error', 'Internal server error');
 });
 
-app.notFound((c) => problem(404, 'not_found', 'Not found'));
+api.notFound((c) => problem(404, 'not_found', 'Not found'));
 
-app.get('/health', (c) => {
+api.get('/health', (c) => {
   return c.json({ status: 'ok', time: new Date().toISOString() });
 });
 
-app.route('/notes', notesRoutes);
-app.route('/messages', messagesRoutes);
-app.route('/webhooks', agentRoutes);
+api.route('/notes', notesRoutes);
+api.route('/messages', messagesRoutes);
+api.route('/webhooks', agentRoutes);
 
-app.get('/stream', authMiddleware, requireScope('notes:read'), async (c) => {
+api.get('/stream', authMiddleware, requireScope('notes:read'), async (c) => {
   const cursor = c.req.query('cursor') ?? c.req.header('Last-Event-ID');
   const query = new URLSearchParams();
   if (cursor) query.set('cursor', cursor);

@@ -148,7 +148,7 @@ export async function withIdempotency(
 export function corsMiddleware() {
   return cors({
     origin: (origin, c) => {
-      const allowed = c.env.CORS_ORIGINS?.split(',').map((s) => s.trim()) ?? [];
+      const allowed = c.env.CORS_ORIGINS?.split(',').map((s: string) => s.trim()) ?? [];
       if (allowed.length === 0 || allowed.includes('*') || allowed.includes(origin)) {
         return origin;
       }
