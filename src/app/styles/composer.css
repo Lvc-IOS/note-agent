@@ -1,0 +1,263 @@
+/* ============================================================
+   Composer — dock inferiore, drag-to-launch
+   ============================================================ */
+
+/* ----- Dock fisso con sfumatura ----- */
+.dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 8px 12px calc(12px + var(--safe-bottom));
+  background: linear-gradient(to top, var(--bg), transparent);
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+/* ----- Contenitore principale ----- */
+.composer {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-l);
+  box-shadow:
+    0 calc(8px + 16px * var(--pull, 0))
+    calc(24px + 32px * var(--pull, 0))
+    rgba(0, 0, 0, 0.45);
+  transform:
+    translateY(calc(var(--pull-y, 0px) * -1))
+    scale(calc(1 + var(--pull, 0) * 0.015));
+  transform-origin: bottom center;
+  will-change: transform, box-shadow;
+}
+
+/* Ritorno elastico solo a riposo; durante il drag niente transizioni */
+.composer[data-state="idle"] {
+  transition:
+    transform var(--dur-3) var(--spring),
+    box-shadow var(--dur-2) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
+}
+
+.composer[data-state="pulling"],
+.composer[data-state="armed"] {
+  transition: none;
+}
+
+/* Lancio verso l'alto */
+.composer[data-state="launching"] {
+  animation: composer-launch 420ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+/* Attesa risposta: resta nascosto per non riapparire a metà */
+.composer[data-state="sending"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ----- Maniglia di trascinamento ----- */
+.composer__handle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px 6px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.composer[data-state="armed"] .composer__handle {
+  cursor: grabbing;
+}
+
+.composer__handle:disabled {
+  cursor: default;
+}
+
+/* ----- Grip ----- */
+.composer__grip {
+  display: block;
+  width: 40px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-3);
+  opacity: 0.9;
+}
+
+/* ----- Chevron animati ----- */
+.composer__chevrons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 22px;
+  overflow: hidden;
+  gap: 0;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.composer__chevrons svg {
+  flex: none;
+  animation: composer-chevrons 1.6s ease-in-out infinite;
+}
+
+.composer__chevrons svg:nth-child(1) {
+  opacity: 0.45;
+  animation-delay: 0s;
+}
+
+.composer__chevrons svg:nth-child(2) {
+  opacity: 0.7;
+  animation-delay: 0.2s;
+}
+
+.composer__chevrons svg:nth-child(3) {
+  opacity: 1;
+  animation-delay: 0.4s;
+}
+
+.composer[data-state="armed"] .composer__chevrons {
+  color: var(--launch);
+}
+
+/* ----- Suggerimento ----- */
+.composer__hint {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.composer[data-state="armed"] .composer__hint {
+  color: var(--launch);
+}
+
+/* ----- Barra di progresso ----- */
+.composer__track {
+  height: 3px;
+  margin: 4px 16px 0;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.composer__bar {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.composer[data-state="armed"] .composer__bar {
+  background: var(--launch);
+}
+
+/* ----- Textarea ----- */
+.composer__field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 16px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 17px/1.4 var(--font-ui);
+  min-height: 4.4em;
+  max-height: 8.8em;
+  resize: none;
+  outline: none;
+}
+
+.composer__field::placeholder {
+  color: var(--text-3);
+}
+
+.composer__field:disabled {
+  opacity: 0.6;
+}
+
+/* ----- Footer ----- */
+.composer__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px 12px;
+}
+
+.composer__counter {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.composer .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+
+/* ----- Errore ----- */
+.composer-error {
+  padding: 0 16px 12px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* ----- Keyframes ----- */
+@keyframes composer-launch {
+  to {
+    transform: translateY(-110vh) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes composer-chevrons {
+  0%,
+  100% {
+    transform: translateY(6px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* ============================================================
+   Riduzione movimento
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .composer,
+  .composer * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .composer__chevrons svg {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  /* Lancio: solo dissolvenza, nessun movimento */
+  .composer[data-state="launching"] {
+    animation: none !important;
+    opacity: 0;
+  }
+}

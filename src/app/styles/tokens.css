@@ -1,0 +1,171 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* ============================================================
+   Token di base — dark default
+   ============================================================ */
+:root {
+  /* palette scuro */
+  --bg: #0b0b0d;
+  --surface: #141417;
+  --surface-2: #1b1b1f;
+  --surface-3: #242429;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f3f3f5;
+  --text-2: #a4a4ad;
+  --text-3: #6c6c76;
+  --accent: #8c6cff;
+  --accent-ink: #ffffff;
+  --launch: #ffd60a;
+  --danger: #ff5d5d;
+  --ok: #3ddc97;
+  --warn: #ffb020;
+  --info: #6aa6ff;
+
+  /* stati nota */
+  --st-draft: #8b8b95;
+  --st-queued: #ffb020;
+  --st-processing: #6aa6ff;
+  --st-done: #3ddc97;
+  --st-error: #ff5d5d;
+
+  /* forme */
+  --radius-s: 10px;
+  --radius-m: 16px;
+  --radius-l: 24px;
+
+  /* tipografia */
+  --font-ui: "Geist Variable", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  /* safe area iOS */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* movimento */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --spring: linear(0, 0.18 7%, 0.52 14%, 0.86 22%, 1.06 30%, 1.12 36%, 1.08 43%, 1.02 52%, 0.99 62%, 1.0 75%, 1);
+  --dur-1: 150ms;
+  --dur-2: 280ms;
+  --dur-3: 520ms;
+
+  /* altezza dock per padding della schermata */
+  --dock-h: 220px;
+}
+
+/* ============================================================
+   Tema chiaro — segue la preferenza di sistema
+   ============================================================ */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f4f4f7;
+    --surface: #ffffff;
+    --surface-2: #f0f0f4;
+    --surface-3: #e6e6ec;
+    --border: rgba(0, 0, 0, 0.08);
+    --border-strong: rgba(0, 0, 0, 0.18);
+    --text: #101014;
+    --text-2: #55555f;
+    --text-3: #8a8a94;
+    --accent: #6a45ff;
+    --accent-ink: #ffffff;
+    --st-draft: #6f6f79;
+    --st-queued: #c77700;
+    --st-processing: #2b6fe0;
+    --st-done: #14a06a;
+    --st-error: #d93636;
+  }
+}
+
+/* ============================================================
+   Tema chiaro forzato
+   ============================================================ */
+[data-theme="light"] {
+  --bg: #f4f4f7;
+  --surface: #ffffff;
+  --surface-2: #f0f0f4;
+  --surface-3: #e6e6ec;
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.18);
+  --text: #101014;
+  --text-2: #55555f;
+  --text-3: #8a8a94;
+  --accent: #6a45ff;
+  --accent-ink: #ffffff;
+  --st-draft: #6f6f79;
+  --st-queued: #c77700;
+  --st-processing: #2b6fe0;
+  --st-done: #14a06a;
+  --st-error: #d93636;
+}
+
+/* ============================================================
+   Reset minimo
+   ============================================================ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Focus ring accessibile e coerente */
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+   Struttura shell principale
+   ============================================================ */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.screen {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-bottom: calc(var(--dock-h, 220px) + var(--safe-bottom));
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+
+/* ============================================================
+   Preferenze riduzione movimento
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
