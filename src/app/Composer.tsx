@@ -306,13 +306,12 @@ export function Composer({ client, onSent }: { client: ApiClient; onSent: (note:
   const sendDisabled = !draft.trim() || phase === 'launching' || phase === 'sending';
 
   return (
-    <div className="dock">
-      <div
-        ref={composerRef}
-        className="composer"
-        data-state={phase}
-        aria-live="polite"
-      >
+    <div
+      ref={composerRef}
+      className="composer"
+      data-state={phase}
+      aria-live="polite"
+    >
         <button
           ref={handleRef}
           type="button"
@@ -377,7 +376,6 @@ export function Composer({ client, onSent }: { client: ApiClient; onSent: (note:
             {errorMsg}
           </div>
         ) : null}
-      </div>
     </div>
   );
 }
