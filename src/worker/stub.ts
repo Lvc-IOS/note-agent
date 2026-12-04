@@ -85,7 +85,7 @@ export async function handleAgentInbound(
 
 export async function stubAgent(
   env: Env,
-  ctx: ExecutionContext,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
   rawBody: string,
   signatureHeader: string,
 ): Promise<void> {

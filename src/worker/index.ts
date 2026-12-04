@@ -1,15 +1,15 @@
 import { Hono } from 'hono';
-import { app as apiRoutes } from './routes';
+import { api } from './routes';
 import { stubAgent } from './stub';
 import { verifyWebhookSignature } from './crypto';
-import { ApiError } from './errors';
+import { ApiError, problemResponse } from './errors';
 import type { Env } from './types';
 
 export { NoteHub } from './hub';
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.route('/api/v1', apiRoutes);
+app.route('/api/v1', api);
 
 app.post('/stub/agent', async (c) => {
   const secret = c.env.AGENT_WEBHOOK_SECRET;
@@ -32,15 +32,23 @@ app.post('/stub/agent', async (c) => {
   }
 
   await stubAgent(c.env, c.executionCtx, rawBody, signature);
-  return c.json({ status: 'accepted' }, 202);
+  return new Response(JSON.stringify({ status: 'accepted' }), {
+    status: 202,
+    headers: { 'Content-Type': 'application/json' },
+  });
 });
+
+app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.onError((err, c) => {
   if (err instanceof ApiError) {
-    return c.json(err.toProblem(), err.status);
+    return problemResponse(err);
   }
   console.error('Unhandled error:', err);
-  return c.json({ type: 'about:blank', title: 'Internal server error', status: 500 }, 500);
+  return new Response(JSON.stringify({ type: 'about:blank', title: 'Internal server error', status: 500 }), {
+    status: 500,
+    headers: { 'Content-Type': 'application/problem+json' },
+  });
 });
 
 export default {

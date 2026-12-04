@@ -90,7 +90,7 @@ async function markWebhookError(
 
 export async function dispatchOutboundWebhook(
   env: Env,
-  ctx: ExecutionContext,
+  ctx: Pick<ExecutionContext, 'waitUntil'>,
   note: Note,
   messages: Message[],
   origin: string,

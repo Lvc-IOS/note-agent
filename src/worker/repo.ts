@@ -26,8 +26,8 @@ interface MessageRow {
 }
 
 interface IdempotencyRow {
-  status: number;
-  body: string;
+  status_code: number;
+  response_body: string;
 }
 
 function mapNote(row: NoteRow): Note {
@@ -360,30 +360,32 @@ export async function setStatus(
 
 export async function getIdempotencyRecord(
   db: D1Database,
-  authId: string,
-  key: string
+  tokenId: string,
+  key: string,
+  path: string
 ): Promise<IdempotencyRecord | null> {
   const row = await db
-    .prepare('SELECT status, body FROM idempotency WHERE auth_id = ? AND key = ?')
-    .bind(authId, key)
+    .prepare('SELECT status_code, response_body FROM idempotency_keys WHERE token_id = ? AND key = ? AND path = ?')
+    .bind(tokenId, key, path)
     .first<IdempotencyRow>();
 
-  return row ? { status: row.status, body: row.body } : null;
+  return row ? { status: row.status_code, body: row.response_body } : null;
 }
 
 export async function putIdempotencyRecord(
   db: D1Database,
-  authId: string,
+  tokenId: string,
   key: string,
+  path: string,
   status: number,
   body: string
 ): Promise<void> {
   const now = new Date().toISOString();
   await db
     .prepare(
-      `INSERT OR REPLACE INTO idempotency (auth_id, key, status, body, created_at)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO idempotency_keys (key, token_id, path, status_code, response_body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
     )
-    .bind(authId, key, status, body, now)
+    .bind(key, tokenId, path, status, body, now)
     .run();
 }

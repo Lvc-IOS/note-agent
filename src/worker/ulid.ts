@@ -1,17 +1,12 @@
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const MASK = (1n << 80n) - 1n;
 
-const cryptoObj = globalThis.crypto;
-if (!cryptoObj) {
-  throw new Error('Web Crypto API not available');
-}
-
 let lastTime = 0;
 let lastRandom = 0n;
 
 function random80(): bigint {
   const bytes = new Uint8Array(10);
-  cryptoObj.getRandomValues(bytes);
+  crypto.getRandomValues(bytes);
   let value = 0n;
   for (const byte of bytes) {
     value = (value << 8n) | BigInt(byte);
