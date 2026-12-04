@@ -6,6 +6,9 @@ import { openStream } from './stream';
 import NoteList from './NoteList';
 import Thread from './Thread';
 import { Composer } from './Composer';
+import { ToastProvider, useToast } from './ui/Toast';
+import { useTheme } from './ui/theme';
+import { IconAuto, IconSun, IconMoon } from './ui/icons';
 
 const TOKEN_KEY = 'note-agent:token';
 const API_BASE_KEY = 'note-agent:apiBase';
@@ -38,29 +41,33 @@ function Setup({ onSaved }: { onSaved: (token: string, apiBase: string) => void 
 
   return (
     <div className="setup">
-      <form className="setup-card" onSubmit={handleSubmit}>
+      <form className="setup__card" onSubmit={handleSubmit}>
+        <img className="setup__logo" src="/icon-192.png" alt="" width="64" height="64" />
         <h1>Note Agent</h1>
-        <label>
-          Token
+        <p className="setup__text">Incolla il token per collegare il telefono all’agente.</p>
+        <div className="field">
+          <label htmlFor="token">Token</label>
           <input
+            id="token"
             type="password"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
             placeholder="Inserisci il token"
             autoComplete="off"
           />
-        </label>
-        <label>
-          URL API (opzionale)
+        </div>
+        <div className="field">
+          <label htmlFor="apiBase">URL API (opzionale)</label>
           <input
+            id="apiBase"
             type="url"
             value={apiBaseInput}
             onChange={(e) => setApiBaseInput(e.target.value)}
             placeholder="/api/v1"
             autoComplete="off"
           />
-        </label>
-        <button type="submit" disabled={!tokenInput.trim() || saving}>
+        </div>
+        <button type="submit" className="btn-primary" disabled={!tokenInput.trim() || saving}>
           {saving ? 'Salvataggio...' : 'Salva'}
         </button>
       </form>
@@ -68,7 +75,10 @@ function Setup({ onSaved }: { onSaved: (token: string, apiBase: string) => void 
   );
 }
 
-export default function App() {
+function AppInner() {
+  const { push: pushToast } = useToast();
+  const [theme, cycleTheme] = useTheme();
+
   const [token, setToken] = useState<string | null>(null);
   const [apiBase, setApiBase] = useState('/api/v1');
   const [notes, setNotes] = useState<Note[]>([]);
@@ -76,7 +86,15 @@ export default function App() {
   const [streamState, setStreamState] = useState<'live' | 'polling' | 'offline'>('offline');
   const [threadMessages, setThreadMessages] = useState<Message[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [newIds, setNewIds] = useState<Set<string>>(new Set());
+  const [threadOpen, setThreadOpen] = useState(false);
+
   const selectedNoteIdRef = useRef<string | null>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const errorToastShownRef = useRef(false);
+  const threadCloseTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,15 +117,38 @@ export default function App() {
     return new ApiClient(apiBase || '/api/v1', token);
   }, [token, apiBase]);
 
+  const markNewNote = useCallback((id: string) => {
+    setNewIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    window.setTimeout(() => {
+      setNewIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }, 2500);
+  }, []);
+
   const loadNotes = useCallback(async () => {
     if (!client) return;
     try {
       const result = await client.listNotes({ limit: 100 });
       setNotes(result.data.slice().sort(sortNotesByDate));
+      setLoading(false);
+      errorToastShownRef.current = false;
     } catch {
-      // mantieni i dati correnti
+      setLoading(false);
+      if (!errorToastShownRef.current) {
+        pushToast('error', 'Errore di rete: impossibile caricare le note');
+        errorToastShownRef.current = true;
+      }
     }
-  }, [client]);
+  }, [client, pushToast]);
 
   const upsertNote = useCallback((note: Note) => {
     setNotes((prev) => {
@@ -149,6 +190,7 @@ export default function App() {
       (event) => {
         if (event.type === 'note.created' && event.note) {
           upsertNote(event.note);
+          markNewNote(event.note.id);
         } else if (event.type === 'note.updated' && event.note) {
           upsertNote(event.note);
         } else if (event.type === 'message.created' && event.message) {
@@ -160,23 +202,69 @@ export default function App() {
       (state) => setStreamState(state)
     );
     return cleanup;
-  }, [client, upsertNote, appendMessage]);
+  }, [client, upsertNote, appendMessage, markNewNote]);
 
   useEffect(() => {
     selectedNoteIdRef.current = selectedNoteId;
   }, [selectedNoteId]);
 
+  useEffect(() => {
+    const dock = dockRef.current;
+    const screen = screenRef.current;
+    if (!dock || !screen) return;
+
+    const update = () => {
+      screen.style.setProperty('--dock-h', `${dock.offsetHeight}px`);
+    };
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [token]);
+
   const openNote = useCallback((id: string) => {
+    if (threadCloseTimerRef.current !== undefined) {
+      window.clearTimeout(threadCloseTimerRef.current);
+      threadCloseTimerRef.current = undefined;
+    }
     setSelectedNoteId(id);
+    setThreadOpen(true);
     setThreadMessages([]);
     setThreadLoading(true);
+    try {
+      window.history.pushState({ note: id }, '', `#note-${id}`);
+    } catch {
+      // history non disponibile
+    }
   }, []);
 
-  const closeNote = useCallback(() => {
-    setSelectedNoteId(null);
-    setThreadMessages([]);
-    setThreadLoading(false);
+  const closeThread = useCallback(() => {
+    if (threadCloseTimerRef.current !== undefined) {
+      window.clearTimeout(threadCloseTimerRef.current);
+      threadCloseTimerRef.current = undefined;
+    }
+    setThreadOpen(false);
+    threadCloseTimerRef.current = window.setTimeout(() => {
+      setSelectedNoteId(null);
+      setThreadMessages([]);
+      setThreadLoading(false);
+      threadCloseTimerRef.current = undefined;
+    }, 280);
   }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      closeThread();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (threadCloseTimerRef.current !== undefined) {
+        window.clearTimeout(threadCloseTimerRef.current);
+      }
+    };
+  }, [closeThread]);
 
   const handleMessagesFetched = useCallback((messages: Message[]) => {
     setThreadMessages((prev) => {
@@ -188,44 +276,87 @@ export default function App() {
     setThreadLoading(false);
   }, []);
 
+  const handleComposerSent = useCallback(
+    (note?: Note) => {
+      if (note) {
+        upsertNote(note);
+        markNewNote(note.id);
+      } else {
+        void loadNotes();
+      }
+      const screen = screenRef.current;
+      if (screen) {
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        screen.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+      }
+    },
+    [upsertNote, markNewNote, loadNotes]
+  );
+
   if (!token) {
     return <Setup onSaved={(t, b) => { setToken(t); setApiBase(b); }} />;
   }
 
   if (!client) {
-    // token senza client possibile solo durante il primo render
     return <Setup onSaved={(t, b) => { setToken(t); setApiBase(b); }} />;
   }
 
   const selectedNote = notes.find((n) => n.id === selectedNoteId) ?? undefined;
+  const themeLabel = theme === 'dark' ? 'Scuro' : theme === 'light' ? 'Chiaro' : 'Sistema';
+  const ThemeIcon = theme === 'dark' ? IconMoon : theme === 'light' ? IconSun : IconAuto;
 
   return (
     <div className="app">
       <header className="app-header">
-        <div className="app-title">
-          <h1>Note Agent</h1>
+        <div className="app-header__title">
+          <h1>Note</h1>
         </div>
-        <div className={`stream-indicator stream-${streamState}`}>
-          <span className="dot" />
-          <span className="stream-label">{streamState}</span>
+        <div className="app-header__actions">
+          <div className="live" data-state={streamState}>
+            <span className="live__dot" />
+            <span className="live__label">
+              {streamState === 'live' ? 'LIVE' : streamState === 'polling' ? 'POLLING' : 'OFFLINE'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`Tema: ${themeLabel}`}
+            onClick={cycleTheme}
+          >
+            <ThemeIcon size={20} />
+          </button>
         </div>
       </header>
 
-      {selectedNoteId ? (
+      <main className="main-view">
+        <div className="screen" ref={screenRef}>
+          <NoteList notes={notes} loading={loading} newIds={newIds} onSelect={openNote} />
+        </div>
+        <div className="dock" ref={dockRef}>
+          <Composer client={client} onSent={handleComposerSent} />
+        </div>
+      </main>
+
+      {selectedNoteId && (
         <Thread
+          open={threadOpen}
           client={client}
           note={selectedNote}
           messages={threadMessages}
           loading={threadLoading}
-          onBack={closeNote}
+          onBack={() => window.history.back()}
           onMessagesFetched={handleMessagesFetched}
         />
-      ) : (
-        <main className="main-view">
-          <Composer client={client} onSent={() => { void loadNotes(); }} />
-          <NoteList notes={notes} onSelect={openNote} />
-        </main>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AppInner />
+    </ToastProvider>
   );
 }

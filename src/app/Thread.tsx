@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { ApiClient, Message, Note } from './api';
+import { IconBack } from './ui/icons';
+import { StatusChip } from './ui/StatusChip';
+import { noteTitle, relativeTime } from './ui/time';
 
 const WORKING_STATUSES = new Set(['queued', 'processing']);
 
@@ -10,6 +13,7 @@ interface ThreadProps {
   loading: boolean;
   onBack: () => void;
   onMessagesFetched: (messages: Message[]) => void;
+  open: boolean;
 }
 
 export default function Thread({
@@ -18,7 +22,8 @@ export default function Thread({
   messages,
   loading,
   onBack,
-  onMessagesFetched
+  onMessagesFetched,
+  open
 }: ThreadProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -42,57 +47,91 @@ export default function Thread({
   }, [client, note?.id, onMessagesFetched]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    const el = bottomRef.current;
+    if (!el) return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'end' });
+  }, [messages.length, loading]);
 
   if (!note) {
     return (
-      <div className="thread-screen">
-        <button type="button" className="back-button" onClick={onBack}>Indietro</button>
-        <div className="notes-empty">Nota non trovata</div>
+      <div className="thread" data-open={open}>
+        <header className="thread__header">
+          <button type="button" className="icon-btn" aria-label="Indietro" onClick={onBack}>
+            <IconBack size={24} />
+          </button>
+          <div className="thread__meta">
+            <div className="thread__title">Nota non trovata</div>
+          </div>
+        </header>
+        <div className="thread__body">
+          <div className="bubble" data-role="system">
+            <div className="bubble__body">Nota non trovata</div>
+          </div>
+        </div>
       </div>
     );
   }
 
-  const title = note.title?.trim() || 'Senza titolo';
-  const statusLabel = {
-    draft: 'Bozza',
-    queued: 'In coda',
-    processing: 'In elaborazione',
-    done: 'Completata',
-    error: 'Errore'
-  }[note.status];
+  const title = noteTitle(note);
+  const isWorking = WORKING_STATUSES.has(note.status);
 
   return (
-    <div className="thread-screen">
-      <header className="thread-header">
-        <button type="button" className="back-button" onClick={onBack}>Indietro</button>
-        <div className="thread-meta">
-          <span className="thread-title">{title}</span>
-          <span className={`status-chip status-${note.status}`}>{statusLabel}</span>
+    <div className="thread" data-open={open}>
+      <header className="thread__header">
+        <button type="button" className="icon-btn" aria-label="Indietro" onClick={onBack}>
+          <IconBack size={24} />
+        </button>
+        <div className="thread__meta">
+          <div className="thread__title">{title}</div>
+          <StatusChip status={note.status} />
         </div>
-        {WORKING_STATUSES.has(note.status) && (
-          <div className="thread-working">L'agente sta lavorando...</div>
-        )}
       </header>
 
-      <div className="message-list">
+      <div className="thread__body">
         {loading ? (
-          <div className="thread-loading">Caricamento…</div>
+          <div className="thread__skeleton" aria-busy="true" aria-live="polite">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="skeleton skeleton--bubble" />
+            ))}
+          </div>
         ) : messages.length === 0 ? (
-          <div className="thread-empty">Nessun messaggio</div>
+          <div className="empty">
+            <div className="empty__art">🙂</div>
+            <div className="empty__title">Nessun messaggio</div>
+            <div className="empty__text">La conversazione apparirà qui.</div>
+          </div>
         ) : (
-          messages.map((message) => {
-            const roleClass =
-              message.role === 'user' ? 'user' :
-              message.role === 'agent' ? 'agent' : 'system';
-
-            return (
-              <div key={message.id} className={`message message-${roleClass}`}>
-                <div className="message-bubble">{message.body}</div>
+          <>
+            {messages.map((message) => {
+              const role = message.role === 'user' ? 'user' : message.role === 'agent' ? 'agent' : 'system';
+              return (
+                <div key={message.id} className="bubble" data-role={role}>
+                  <div className="bubble__body">{message.body}</div>
+                  <div className="bubble__meta">
+                    <span>{role === 'user' ? 'TU' : role === 'agent' ? 'AGENTE' : 'SISTEMA'}</span>
+                    <span>{relativeTime(message.created_at)}</span>
+                  </div>
+                </div>
+              );
+            })}
+            {isWorking && (
+              <div className="typing" data-status={note.status} aria-label="L'agente sta scrivendo">
+                <span className="typing__dot" />
+                <span className="typing__dot" />
+                <span className="typing__dot" />
+                <span className="typing__label">L'AGENTE STA SCRIVENDO</span>
               </div>
-            );
-          })
+            )}
+            {note.status === 'error' && note.error_message && (
+              <div className="bubble" data-role="system">
+                <div className="bubble__body">{note.error_message}</div>
+                <div className="bubble__meta">
+                  <span>ERRORE</span>
+                </div>
+              </div>
+            )}
+          </>
         )}
         <div ref={bottomRef} />
       </div>
