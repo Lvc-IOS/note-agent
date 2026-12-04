@@ -230,9 +230,7 @@ describe('API flow tests', () => {
     );
     expect(inbound2.status).toBe(201);
     detailRes = await api(`/notes/${note.id}`, {}, service.token);
-    detail = (await detailRes.json()) as {
-      messages: Array<{ role: string; client_message_id?: string | null }>;
-    };
+    detail = (await detailRes.json()) as typeof detail;
     const agentMsgs = detail.messages.filter(
       (m) => m.role === 'agent' && m.client_message_id === 'client-agent-1'
     );
