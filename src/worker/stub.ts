@@ -28,12 +28,12 @@ export async function handleAgentInbound(
   } = input;
 
   if (!ULID_PATTERN.test(note_id)) {
-    throw new ApiError(404, 'note_not_found', 'Note not found');
+    throw new ApiError(400, 'invalid_request', 'note_id must be a valid ULID');
   }
 
   const note = await getNote(env.DB, note_id);
   if (!note) {
-    throw new ApiError(404, 'note_not_found', 'Note not found');
+    throw new ApiError(404, 'not_found', 'Note not found');
   }
   if (note.status === 'draft') {
     throw new ApiError(409, 'note_not_draft', 'Note is still a draft');
@@ -41,6 +41,18 @@ export async function handleAgentInbound(
 
   const role = status === 'error' ? 'system' : 'agent';
   const now = new Date().toISOString();
+
+  // Idempotency per client_message_id (if provided)
+  if (client_message_id) {
+    const existing = await env.DB.prepare(
+      'SELECT id FROM messages WHERE note_id = ? AND client_message_id = ? LIMIT 1'
+    )
+      .bind(note_id, client_message_id)
+      .first<{ id: string }>();
+    if (existing) {
+      return; // already processed, do nothing
+    }
+  }
 
   const message: Message = {
     id: ulid(),
