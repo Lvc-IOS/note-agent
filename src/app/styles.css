@@ -365,3 +365,111 @@ button {
     scroll-behavior: auto !important;
   }
 }
+
+/* Composer */
+.composer-card {
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  will-change: transform;
+  transition: transform 0.22s ease;
+}
+
+.composer-card.is-pulling {
+  transition: none;
+}
+
+.composer-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+
+.composer-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.composer-pull-area {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-pull-handle {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.composer-pull-handle:active {
+  cursor: grabbing;
+}
+
+.composer-progress-track {
+  margin-top: 6px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.composer-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.05s linear;
+}
+
+.composer-card.is-pulling .composer-progress-fill {
+  transition: none;
+}
+
+.composer-send-button {
+  padding: 10px 14px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.composer-send-button:disabled {
+  background: #4a3f77;
+  color: #aaa;
+  cursor: not-allowed;
+}
+
+.composer-error {
+  color: var(--chip-error-fg);
+  font-size: 0.85rem;
+}
+
+.composer-sent {
+  color: var(--chip-done-fg);
+  font-size: 0.85rem;
+}
