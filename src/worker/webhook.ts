@@ -123,7 +123,19 @@ export async function dispatchOutboundWebhook(
   };
 
   const configuredUrl = env.AGENT_WEBHOOK_URL;
-  const delaysMs = options.delaysMs ?? DEFAULT_BACKOFF_MS;
+
+  let delaysMs = options.delaysMs ?? DEFAULT_BACKOFF_MS;
+  const webhookDelays = (env as unknown as { WEBHOOK_DELAYS_MS?: string }).WEBHOOK_DELAYS_MS;
+  if (!options.delaysMs && webhookDelays) {
+    const parsed = webhookDelays
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => !Number.isNaN(n));
+    if (parsed.length > 0) {
+      delaysMs = parsed;
+    }
+  }
+
   const totalAttempts = 1 + delaysMs.length;
   let success = false;
 

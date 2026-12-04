@@ -13,6 +13,7 @@ export default defineConfig(async () => {
             AGENT_WEBHOOK_SECRET: "test-webhook-secret",
             STUB_AGENT: "false",
             AGENT_WEBHOOK_URL: "https://agent.test/hook",
+            WEBHOOK_DELAYS_MS: "0,0,0",
           },
         },
       }),
