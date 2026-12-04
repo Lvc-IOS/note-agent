@@ -13,7 +13,7 @@ export async function makeKey(
   kind: KeyKind,
   scopes: string[] = kind === "user"
     ? ["notes:read", "notes:write", "notes:send"]
-    : ["messages:write"]
+    : ["notes:read", "messages:write"]
 ): Promise<{ token: string; headers: { Authorization: string } }> {
   const token = randomToken(kind === "user" ? "nta_" : "nts_");
   const keyHash = await sha256Hex(token);
@@ -21,10 +21,10 @@ export async function makeKey(
   const now = new Date().toISOString();
 
   await env.DB.prepare(
-    `INSERT INTO api_keys (id, key_hash, kind, scopes, revoked_at, created_at)
-     VALUES (?, ?, ?, ?, NULL, ?)`
+    `INSERT INTO api_keys (id, name, prefix, hash, kind, scopes, created_at, revoked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`
   )
-    .bind(id, keyHash, kind, JSON.stringify(scopes), now)
+    .bind(id, `test-${kind}`, token.slice(0, 8), keyHash, kind, JSON.stringify(scopes), now)
     .run();
 
   return { token, headers: { Authorization: `Bearer ${token}` } };
