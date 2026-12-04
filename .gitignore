@@ -7,3 +7,4 @@ dist
 .aider*
 coverage
 test-results
+.local-keys
